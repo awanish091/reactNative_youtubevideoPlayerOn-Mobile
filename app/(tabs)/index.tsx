@@ -1,75 +1,254 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import { Audio } from "expo-av";
+import React, { useEffect, useState } from "react";
+import {
+  Button,
+  Pressable,
+  StyleSheet,
+  Text,
+  useColorScheme,
+  View,
+} from "react-native";
+import MaterialCommunityIcons from "react-native-vector-icons/MaterialCommunityIcons";
+import WheelPickerExpo from "react-native-wheel-picker-expo";
 
-import { HelloWave } from '@/components/HelloWave';
-import ParallaxScrollView from '@/components/ParallaxScrollView';
-import { ThemedText } from '@/components/ThemedText';
-import { ThemedView } from '@/components/ThemedView';
+const format = (val: number): string => String(val).padStart(2, "0");
 
-export default function HomeScreen() {
-  return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+const generateItems = (max: number) =>
+  Array.from({ length: max }, (_, i) => ({
+    label: format(i),
+    value: i,
+  }));
+
+type Phase = "in" | "hold" | "out" | "done";
+
+const BreathCycleApp: React.FC = () => {
+  const systemTheme = useColorScheme();
+  const [theme, setTheme] = useState<"light" | "dark">(
+    systemTheme === "dark" ? "dark" : "light"
   );
-}
 
-const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
-  },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
-  },
-});
+  const [inTime, setInTime] = useState(4);
+  const [holdTime, setHoldTime] = useState(16);
+  const [outTime, setOutTime] = useState(8);
+  const [repeatCount, setRepeatCount] = useState(5);
+
+  const [phase, setPhase] = useState<Phase>("in");
+  const [timeLeft, setTimeLeft] = useState(0);
+  const [cyclesLeft, setCyclesLeft] = useState(0);
+  const [isRunning, setIsRunning] = useState(false);
+
+  const styles = getStyles(theme);
+
+  const handleToggleTheme = () => {
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  };
+
+  const playBeeps = async (count: number) => {
+    const { sound } = await Audio.Sound.createAsync(
+      require("../../assets/beep.mp3")
+    );
+    for (let i = 0; i < count; i++) {
+      await sound.replayAsync();
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    await sound.unloadAsync();
+  };
+
+  const startSequence = async () => {
+    setCyclesLeft(repeatCount);
+    setPhase("in");
+    setTimeLeft(inTime);
+    setIsRunning(true);
+    await playBeeps(1);
+  };
+
+  const stopSequence = () => {
+    setIsRunning(false);
+    setPhase("done");
+    setTimeLeft(0);
+    setCyclesLeft(0);
+  };
+
+  const handleToggle = () => {
+    isRunning ? stopSequence() : startSequence();
+  };
+
+  useEffect(() => {
+    let timer: number;
+    if (isRunning && timeLeft > 0) {
+      timer = setInterval(() => setTimeLeft((prev) => prev - 1), 1000);
+    } else if (isRunning && timeLeft === 0) {
+      (async () => {
+        if (phase === "in") {
+          setPhase("hold");
+          setTimeLeft(holdTime);
+          await playBeeps(2);
+        } else if (phase === "hold") {
+          setPhase("out");
+          setTimeLeft(outTime);
+          await playBeeps(3);
+        } else if (phase === "out") {
+          if (cyclesLeft > 1) {
+            setCyclesLeft((prev) => prev - 1);
+            setPhase("in");
+            setTimeLeft(inTime);
+            await playBeeps(1);
+          } else {
+            stopSequence();
+          }
+        }
+      })();
+    }
+    return () => clearInterval(timer);
+  }, [isRunning, timeLeft, phase]);
+
+  const renderPhaseColumn = (
+    label: string,
+    value: number,
+    onChange: (val: number) => void,
+    max: number
+  ) => (
+    <View style={styles.phaseColumn} key={`${label}-${theme}`}>
+      <Text style={styles.phaseLabel}>{label}</Text>
+      <WheelPickerExpo
+        height={180}
+        width={80}
+        initialSelectedIndex={value}
+        items={generateItems(max)}
+        onChange={({ index }) => onChange(index)}
+        backgroundColor={theme === "dark" ? "#000000" : "#FFFFFF"}
+        selectedStyle={{
+          borderColor: theme === "dark" ? "#00BFFF" : "#007BFF",
+          borderWidth: 2,
+        }}
+        renderItem={(item) => (
+          <View style={{ paddingVertical: 6 }}>
+            <Text
+              style={{
+                color: theme === "dark" ? "#FFFFFF" : "#000000",
+                fontSize: 18,
+                fontWeight: "500",
+              }}
+            >
+              {item.label}
+            </Text>
+          </View>
+        )}
+      />
+    </View>
+  );
+
+  const getLabel = (): string => {
+    switch (phase) {
+      case "in":
+        return "INHALE";
+      case "hold":
+        return "HOLD";
+      case "out":
+        return "EXHALE";
+      case "done":
+        return "DONE 🎉";
+      default:
+        return "";
+    }
+  };
+
+  return (
+    <View style={styles.container}>
+      <Pressable style={styles.iconToggle} onPress={handleToggleTheme}>
+        <MaterialCommunityIcons
+          name={theme === "dark" ? "weather-sunny" : "weather-night"}
+          size={28}
+          color={theme === "dark" ? "#FFD700" : "#333333"}
+        />
+      </Pressable>
+
+      <Text style={styles.title}>BREATH SEQUENCE</Text>
+
+      <View style={styles.pickerRow}>
+        {renderPhaseColumn("INHALE", inTime, setInTime, 60)}
+        {renderPhaseColumn("HOLD", holdTime, setHoldTime, 60)}
+        {renderPhaseColumn("EXHALE", outTime, setOutTime, 60)}
+        {renderPhaseColumn("REPEAT", repeatCount, setRepeatCount, 50)}
+      </View>
+
+      <Button
+        title={isRunning ? "STOP" : "START"}
+        onPress={handleToggle}
+        disabled={repeatCount === 0}
+      />
+
+      {(isRunning || phase === "done") && (
+        <View style={styles.statusContainer}>
+          <Text style={styles.phase}>{getLabel()}</Text>
+          <Text style={styles.timer}>{format(timeLeft)}</Text>
+          <Text style={styles.remaining}>Cycles Left: {cyclesLeft}</Text>
+        </View>
+      )}
+    </View>
+  );
+};
+
+const getStyles = (theme: "light" | "dark") =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      justifyContent: "center",
+      alignItems: "center",
+      backgroundColor: theme === "dark" ? "#000000" : "#FFFFFF",
+      padding: 20,
+    },
+    iconToggle: {
+      position: "absolute",
+      top: 40,
+      right: 20,
+      padding: 8,
+      borderRadius: 20,
+      backgroundColor: theme === "dark" ? "#222222" : "#EEEEEE",
+    },
+    title: {
+      fontSize: 26,
+      fontWeight: "bold",
+      marginBottom: 20,
+      color: theme === "dark" ? "#00FFCC" : "#007BFF",
+    },
+    pickerRow: {
+      flexDirection: "row",
+      justifyContent: "space-around",
+      alignItems: "flex-start",
+      marginBottom: 20,
+      width: "100%",
+    },
+    phaseColumn: {
+      alignItems: "center",
+      marginHorizontal: 4,
+      // marginBottom: 10,
+    },
+    phaseLabel: {
+      fontSize: 16,
+      fontWeight: "600",
+      marginBottom: 8,
+      color: theme === "dark" ? "#FFFFFF" : "#000000",
+    },
+    phase: {
+      fontSize: 22,
+      fontWeight: "700",
+      color: theme === "dark" ? "#00FFCC" : "#007BFF",
+      marginTop: 30,
+    },
+    timer: {
+      fontSize: 60,
+      fontWeight: "bold",
+      color: theme === "dark" ? "#FFFFFF" : "#000000",
+    },
+    remaining: {
+      fontSize: 16,
+      marginTop: 10,
+      color: theme === "dark" ? "#999999" : "#444444",
+    },
+    statusContainer: {
+      alignItems: "center",
+    },
+  });
+
+export default BreathCycleApp;
